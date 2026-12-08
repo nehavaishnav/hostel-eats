@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 import { Clock, MapPin, Sparkles } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-const FILTERS = ['All', 'Late Night', 'Beverages', 'Fast Food', 'Rolls']
-
+const FILTERS = ['All', 'Pizza', 'Chinese', 'North Indian', 'Thali', 'Burgers', 'Beverages']
 export default function CafeFeed({ onSelectCafe }) {
   const [cafes, setCafes] = useState([])
   const [activeFilter, setActiveFilter] = useState('All')
