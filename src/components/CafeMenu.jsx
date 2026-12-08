@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, Plus, Minus, ShoppingBag } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, Plus, Minus, ShoppingBag, Search, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 export default function CafeMenu({ cafe, cart, onUpdateCart, onBack, onOpenCheckout }) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [activeCategory, setActiveCategory] = useState('All')
 
   useEffect(() => {
     async function fetchMenu() {
+      setLoading(true)
       const { data, error } = await supabase
         .from('menu_items')
         .select('*')
@@ -21,6 +24,25 @@ export default function CafeMenu({ cafe, cart, onUpdateCart, onBack, onOpenCheck
     fetchMenu()
   }, [cafe.id])
 
+  // Build unique category pills dynamically from this cafe's items
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(items.map((item) => item.category)))
+    return ['All', ...unique]
+  }, [items])
+
+  // Filter by search text and selected category
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return items.filter((item) => {
+      const matchesCategory = activeCategory === 'All' || item.category === activeCategory
+      const matchesSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      return matchesCategory && matchesSearch
+    })
+  }, [items, activeCategory, searchQuery])
+
   const totalItems = Object.values(cart).reduce((sum, entry) => sum + entry.qty, 0)
   const totalPrice = Object.values(cart).reduce(
     (sum, entry) => sum + entry.item.price * entry.qty,
@@ -29,31 +51,75 @@ export default function CafeMenu({ cafe, cart, onUpdateCart, onBack, onOpenCheck
 
   return (
     <div className="pb-28">
-      {/* Sticky Cafe Header */}
-      <header className="sticky top-0 z-10 bg-white border-b border-gray-100 px-4 py-3 flex items-center gap-3">
-        <button
-          onClick={onBack}
-          className="p-2 -ml-2 rounded-full hover:bg-gray-100 active:bg-gray-200"
-          aria-label="Back to cafes"
-        >
-          <ArrowLeft className="w-5 h-5 text-gray-800" />
-        </button>
-        <div>
-          <h1 className="text-base font-bold text-gray-900 leading-tight">{cafe.name}</h1>
-          <p className="text-xs text-gray-500">
-            {cafe.delivery_time_mins} mins • ₹0 Delivery Fee
-          </p>
+      {/* Sticky Cafe Header + Search + Category Pills */}
+      <header className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-gray-100 px-4 pt-3 pb-2.5 space-y-3">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="p-2 -ml-2 rounded-full hover:bg-gray-100 active:bg-gray-200"
+            aria-label="Back to cafes"
+          >
+            <ArrowLeft className="w-5 h-5 text-gray-800" />
+          </button>
+          <div>
+            <h1 className="text-base font-bold text-gray-900 leading-tight">{cafe.name}</h1>
+            <p className="text-xs text-gray-500">
+              {cafe.delivery_time_mins} mins • ₹0 Delivery Fee
+            </p>
+          </div>
         </div>
+
+        {/* Search Input */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={`Search in ${cafe.name}...`}
+            className="w-full bg-gray-100 rounded-xl pl-9 pr-9 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white transition"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+              aria-label="Clear search"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Dynamic Category Filter Pills */}
+        {categories.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setActiveCategory(cat)}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
+                  activeCategory === cat
+                    ? 'bg-gray-900 text-white'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       {/* Menu Items List */}
       <div className="px-4 mt-4 space-y-3">
         {loading ? (
           <p className="text-center text-sm text-gray-400 py-10">Loading menu...</p>
-        ) : items.length === 0 ? (
-          <p className="text-center text-sm text-gray-500 py-10">No items available right now.</p>
+        ) : filteredItems.length === 0 ? (
+          <p className="text-center text-sm text-gray-500 py-10">
+            No items found{searchQuery ? ` for "${searchQuery}"` : ''}.
+          </p>
         ) : (
-          items.map((item) => {
+          filteredItems.map((item) => {
             const qty = cart[item.id]?.qty || 0
 
             return (
@@ -63,7 +129,6 @@ export default function CafeMenu({ cafe, cart, onUpdateCart, onBack, onOpenCheck
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    {/* Veg / Non-Veg Dot */}
                     <span
                       className={`w-3.5 h-3.5 border rounded-xs flex items-center justify-center shrink-0 ${
                         item.is_veg ? 'border-green-600' : 'border-red-600'
