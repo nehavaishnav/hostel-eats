@@ -113,7 +113,8 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
             className="p-1.5 rounded-full hover:bg-gray-100"
             aria-label="Close checkout"
           >
-            <X className="w-5 h-5 text-gray-600" />
+            <X onClick={() => (placedOrder ? onOrderComplete(placedOrder.id) : onClose())}
+            className="w-5 h-5 text-gray-600" />
           </button>
         </div>
 
@@ -157,7 +158,7 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
             </a>
 
             <button
-              onClick={onOrderComplete}
+            onClick={() => onOrderComplete(placedOrder.id)}
               className="w-full py-2.5 text-sm font-semibold text-gray-500 hover:text-gray-800"
             >
               Back to Home
