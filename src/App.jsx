@@ -1,12 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import CafeFeed from './components/CafeFeed'
 import CafeMenu from './components/CafeMenu'
 import CheckoutDrawer from './components/CheckoutDrawer'
+import AdminPanel from './components/AdminPanel'
 
 export default function App() {
+  const [isAdmin, setIsAdmin] = useState(window.location.hash === '#admin')
   const [selectedCafe, setSelectedCafe] = useState(null)
   const [cart, setCart] = useState({})
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+
+  useEffect(() => {
+    const onHashChange = () => setIsAdmin(window.location.hash === '#admin')
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
 
   function handleSelectCafe(cafe) {
     if (selectedCafe && selectedCafe.id !== cafe.id) {
@@ -42,7 +50,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-gray-50">
       <main className="max-w-md mx-auto min-h-screen bg-white shadow-sm">
-        {!selectedCafe ? (
+        {isAdmin ? (
+          <AdminPanel />
+        ) : !selectedCafe ? (
           <CafeFeed onSelectCafe={handleSelectCafe} />
         ) : (
           <CafeMenu
@@ -54,7 +64,7 @@ export default function App() {
           />
         )}
 
-        {checkoutOpen && selectedCafe && (
+        {!isAdmin && checkoutOpen && selectedCafe && (
           <CheckoutDrawer
             cafe={selectedCafe}
             cart={cart}
