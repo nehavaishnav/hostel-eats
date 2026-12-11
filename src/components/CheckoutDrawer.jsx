@@ -2,22 +2,12 @@ import { useState } from 'react'
 import { X, CheckCircle2, MessageCircle, Loader2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-// Customize these to match your actual college hostel blocks
-const HOSTEL_BLOCKS = [
-  'Boys Hostel 1',
-  'Boys Hostel 2',
-  'Girls Hostel 1',
-  'Girls Hostel 2',
-  'Main Gate',
-]
-
 export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete }) {
   const savedProfile = JSON.parse(localStorage.getItem('hostel_eats_profile') || '{}')
 
-  const [studentName, setStudentName] = useState(savedProfile.studentName || '')
-  const [studentPhone, setStudentPhone] = useState(savedProfile.studentPhone || '')
-  const [hostelBlock, setHostelBlock] = useState(savedProfile.hostelBlock || HOSTEL_BLOCKS[0])
-  const [roomNo, setRoomNo] = useState(savedProfile.roomNo || '')
+  const [studentName, setStudentName] = useState(savedProfile.name || savedProfile.studentName || '')
+  const [studentPhone, setStudentPhone] = useState(savedProfile.phone || savedProfile.studentPhone || '')
+  const [cookingNotes, setCookingNotes] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('UPI_ON_DELIVERY')
 
   const [submitting, setSubmitting] = useState(false)
@@ -38,29 +28,26 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
     const paymentLabel =
       paymentMethod === 'UPI_ON_DELIVERY' ? 'UPI on Delivery' : 'Cash on Delivery'
 
-    const message = [
+    const lines = [
       `*New Order #${orderId}* — ${cafe.name}`,
       '',
       itemsList,
       '',
       `*Total:* ₹${totalAmount} (${paymentLabel})`,
-      `*Deliver to:* ${hostelBlock}, Room ${roomNo}`,
-      `*Student:* ${studentName} (${studentPhone})`,
-    ].join('\n')
+      `*Student:* ${studentName.trim()} (${studentPhone.trim()})`,
+    ]
 
-    return `https://wa.me/${cafe.phone_whatsapp}?text=${encodeURIComponent(message)}`
+    if (cookingNotes.trim()) {
+      lines.push(`*Note:* ${cookingNotes.trim()}`)
+    }
+
+    return `https://wa.me/${cafe.phone_whatsapp}?text=${encodeURIComponent(lines.join('\n'))}`
   }
 
   async function handlePlaceOrder(e) {
     e.preventDefault()
     setErrorMsg('')
     setSubmitting(true)
-
-    // Save student info for next order
-    localStorage.setItem(
-      'hostel_eats_profile',
-      JSON.stringify({ studentName, studentPhone, hostelBlock, roomNo })
-    )
 
     const itemsPayload = cartEntries.map((entry) => ({
       id: entry.item.id,
@@ -76,8 +63,7 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
           cafe_id: cafe.id,
           student_name: studentName.trim(),
           student_phone: studentPhone.trim(),
-          hostel_block: hostelBlock,
-          room_no: roomNo.trim(),
+          cooking_instructions: cookingNotes.trim() || null,
           items_json: itemsPayload,
           total_amount: totalAmount,
           payment_method: paymentMethod,
@@ -95,6 +81,34 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
       return
     }
 
+    // Auto-save Name & Phone for future orders
+    localStorage.setItem(
+      'hostel_eats_profile',
+      JSON.stringify({
+        name: studentName.trim(),
+        phone: studentPhone.trim(),
+      })
+    )
+
+    // Save to local Order History for 1-Tap Reorder (keep latest 15)
+    const history = JSON.parse(localStorage.getItem('hostel_eats_history') || '[]')
+    const newEntry = {
+      id: data.id,
+      cafe: {
+        id: cafe.id,
+        name: cafe.name,
+        delivery_time_mins: cafe.delivery_time_mins,
+        phone_whatsapp: cafe.phone_whatsapp,
+      },
+      items: cartEntries,
+      total: totalAmount,
+      date: new Date().toISOString(),
+    }
+    localStorage.setItem(
+      'hostel_eats_history',
+      JSON.stringify([newEntry, ...history].slice(0, 15))
+    )
+
     const waUrl = buildWhatsAppUrl(data.id)
     setPlacedOrder({ id: data.id, waUrl })
     window.open(waUrl, '_blank', 'noopener,noreferrer')
@@ -109,12 +123,11 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
             {placedOrder ? 'Order Confirmed!' : 'Checkout'}
           </h2>
           <button
-            onClick={placedOrder ? onOrderComplete : onClose}
+            onClick={() => (placedOrder ? onOrderComplete(placedOrder.id) : onClose())}
             className="p-1.5 rounded-full hover:bg-gray-100"
             aria-label="Close checkout"
           >
-            <X onClick={() => (placedOrder ? onOrderComplete(placedOrder.id) : onClose())}
-            className="w-5 h-5 text-gray-600" />
+            <X className="w-5 h-5 text-gray-600" />
           </button>
         </div>
 
@@ -158,10 +171,10 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
             </a>
 
             <button
-            onClick={() => onOrderComplete(placedOrder.id)}
-              className="w-full py-2.5 text-sm font-semibold text-gray-500 hover:text-gray-800"
+              onClick={() => onOrderComplete(placedOrder.id)}
+              className="w-full py-3 rounded-xl bg-gray-900 text-white text-sm font-bold"
             >
-              Back to Home
+              Track Live Order Status →
             </button>
           </div>
         ) : (
@@ -180,39 +193,6 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
               <div className="border-t border-gray-200 pt-1.5 flex justify-between text-sm font-bold text-gray-900">
                 <span>To Pay</span>
                 <span>₹{totalAmount}</span>
-              </div>
-            </div>
-
-            {/* Hostel & Room */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Hostel / Block
-                </label>
-                <select
-                  value={hostelBlock}
-                  onChange={(e) => setHostelBlock(e.target.value)}
-                  className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-orange-500"
-                >
-                  {HOSTEL_BLOCKS.map((block) => (
-                    <option key={block} value={block}>
-                      {block}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Room No.
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. 204"
-                  value={roomNo}
-                  onChange={(e) => setRoomNo(e.target.value)}
-                  className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-orange-500"
-                />
               </div>
             </div>
 
@@ -245,6 +225,20 @@ export default function CheckoutDrawer({ cafe, cart, onClose, onOrderComplete })
                   className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-orange-500"
                 />
               </div>
+            </div>
+
+            {/* Cooking Instructions */}
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Cooking / Delivery Note (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Extra spicy, no onion, call at gate"
+                value={cookingNotes}
+                onChange={(e) => setCookingNotes(e.target.value)}
+                className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-orange-500"
+              />
             </div>
 
             {/* Payment Method */}

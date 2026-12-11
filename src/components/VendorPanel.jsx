@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Bell,
   Check,
@@ -15,6 +16,9 @@ import {
   Trash2,
   Save,
   X,
+  Camera,
+  Loader2,
+  ImagePlus,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
@@ -56,10 +60,12 @@ export default function VendorPanel() {
   const [tab, setTab] = useState('orders')
   const [loading, setLoading] = useState(false)
 
-  // Add & Edit Menu states
+  // Add, Edit & Image Upload states
   const [newItem, setNewItem] = useState({ name: '', category: '', price: '', is_veg: true })
+  const [newItemFile, setNewItemFile] = useState(null)
   const [editingId, setEditingId] = useState(null)
   const [editForm, setEditForm] = useState({ name: '', price: '' })
+  const [uploadingId, setUploadingId] = useState(null) // 'banner' | 'new-item' | item.id
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
@@ -133,6 +139,63 @@ export default function VendorPanel() {
     if (data) setMenuItems(data)
   }
 
+  // Reusable Supabase Storage uploader
+  async function uploadImageToStorage(file, folder) {
+    const cleanName = file.name.replace(/[^a-zA-Z0-9.]/g, '')
+    const filePath = `${cafe.id}/${folder}/${Date.now()}-${cleanName}`
+
+    const { error: uploadError } = await supabase.storage
+      .from('cafe-images')
+      .upload(filePath, file, { upsert: true })
+
+    if (uploadError) throw uploadError
+
+    const { data } = supabase.storage.from('cafe-images').getPublicUrl(filePath)
+    return data.publicUrl
+  }
+
+  async function handleBannerUpload(e) {
+    const file = e.target.files?.[0]
+    if (!file || !cafe) return
+    setUploadingId('banner')
+    try {
+      const publicUrl = await uploadImageToStorage(file, 'banner')
+      const { error } = await supabase
+        .from('cafes')
+        .update({ image_url: publicUrl })
+        .eq('id', cafe.id)
+      if (error) throw error
+      setCafe({ ...cafe, image_url: publicUrl })
+    } catch (err) {
+      alert('Banner upload failed: ' + err.message)
+    } finally {
+      setUploadingId(null)
+      e.target.value = ''
+    }
+  }
+
+  async function handleItemImageUpload(item, e) {
+    const file = e.target.files?.[0]
+    if (!file || !cafe) return
+    setUploadingId(item.id)
+    try {
+      const publicUrl = await uploadImageToStorage(file, 'menu')
+      const { error } = await supabase
+        .from('menu_items')
+        .update({ image_url: publicUrl })
+        .eq('id', item.id)
+      if (error) throw error
+      setMenuItems((prev) =>
+        prev.map((i) => (i.id === item.id ? { ...i, image_url: publicUrl } : i))
+      )
+    } catch (err) {
+      alert('Image upload failed: ' + err.message)
+    } finally {
+      setUploadingId(null)
+      e.target.value = ''
+    }
+  }
+
   async function handleLogin(e) {
     e.preventDefault()
     setAuthError('')
@@ -158,21 +221,33 @@ export default function VendorPanel() {
   async function handleAddItem(e) {
     e.preventDefault()
     if (!cafe) return
-    const { error } = await supabase.from('menu_items').insert([
-      {
-        cafe_id: cafe.id,
-        name: newItem.name.trim(),
-        category: newItem.category.trim(),
-        price: Number(newItem.price),
-        is_veg: newItem.is_veg,
-        is_available: true,
-      },
-    ])
-    if (!error) {
+    setUploadingId('new-item')
+    try {
+      let imageUrl = null
+      if (newItemFile) {
+        imageUrl = await uploadImageToStorage(newItemFile, 'menu')
+      }
+
+      const { error } = await supabase.from('menu_items').insert([
+        {
+          cafe_id: cafe.id,
+          name: newItem.name.trim(),
+          category: newItem.category.trim(),
+          price: Number(newItem.price),
+          is_veg: newItem.is_veg,
+          is_available: true,
+          image_url: imageUrl,
+        },
+      ])
+      if (error) throw error
+
       setNewItem({ name: '', category: '', price: '', is_veg: true })
+      setNewItemFile(null)
       fetchMenu(cafe.id)
-    } else {
-      alert(error.message)
+    } catch (err) {
+      alert('Failed to add item: ' + err.message)
+    } finally {
+      setUploadingId(null)
     }
   }
 
@@ -240,6 +315,13 @@ export default function VendorPanel() {
           >
             Sign In to Dashboard
           </button>
+
+          <Link
+            to="/"
+            className="block text-center text-xs text-gray-500 hover:text-gray-800 pt-1"
+          >
+            ← Back to Student App
+          </Link>
         </form>
       </div>
     )
@@ -301,6 +383,35 @@ export default function VendorPanel() {
           </button>
         </div>
       </header>
+
+      {/* Cafe Banner Editor */}
+      <div className="px-4 pt-4">
+        <div className="relative h-28 rounded-2xl overflow-hidden bg-gray-200 border border-gray-200">
+          <img
+            src={
+              cafe.image_url ||
+              'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&q=80'
+            }
+            alt={cafe.name}
+            className="w-full h-full object-cover"
+          />
+          <label className="absolute bottom-2 right-2 bg-black/70 hover:bg-black/85 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer backdrop-blur-xs">
+            {uploadingId === 'banner' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Camera className="w-3.5 h-3.5" />
+            )}
+            {uploadingId === 'banner' ? 'Uploading...' : 'Change Banner'}
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleBannerUpload}
+              disabled={uploadingId === 'banner'}
+              className="hidden"
+            />
+          </label>
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 gap-3 p-4 pb-2">
         <div className="bg-white border border-gray-200 rounded-xl p-3">
@@ -373,9 +484,14 @@ export default function VendorPanel() {
                   </div>
 
                   <p className="text-xs text-gray-600">
-                    <strong>{ord.student_name}</strong> ({ord.student_phone}) •{' '}
-                    {ord.hostel_block}, Room {ord.room_no}
+                    <strong>{ord.student_name}</strong> • {ord.student_phone}
                   </p>
+
+                  {ord.cooking_instructions && (
+                    <p className="text-xs bg-yellow-50 border border-yellow-200 text-yellow-900 rounded-lg px-2.5 py-1.5 font-medium">
+                      Note: {ord.cooking_instructions}
+                    </p>
+                  )}
 
                   {flow && (
                     <div className="flex gap-2 pt-1">
@@ -443,24 +559,77 @@ export default function VendorPanel() {
                 onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
                 className="w-1/2 border border-gray-300 rounded-lg px-2.5 py-2 text-xs"
               />
-              <button
-                type="submit"
-                className="w-1/2 bg-gray-900 text-white rounded-lg text-xs font-bold"
-              >
-                + Add Item
-              </button>
+              <label className="w-1/2 border border-dashed border-gray-300 rounded-lg px-2.5 py-2 text-xs text-gray-600 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-gray-50 truncate">
+                <ImagePlus className="w-3.5 h-3.5 text-orange-500 shrink-0" />
+                <span className="truncate">
+                  {newItemFile ? newItemFile.name : 'Photo (optional)'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setNewItemFile(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+              </label>
             </div>
+            <button
+              type="submit"
+              disabled={uploadingId === 'new-item'}
+              className="w-full py-2 bg-gray-900 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              {uploadingId === 'new-item' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading...
+                </>
+              ) : (
+                '+ Add Item'
+              )}
+            </button>
           </form>
 
           {/* Existing Items List */}
           <div className="space-y-2">
             {menuItems.map((item) => {
               const isEditing = editingId === item.id
+              const isUploading = uploadingId === item.id
               return (
                 <div
                   key={item.id}
-                  className="bg-white border border-gray-200 rounded-xl p-3 flex items-center justify-between gap-2"
+                  className="bg-white border border-gray-200 rounded-xl p-3 flex items-center justify-between gap-2.5"
                 >
+                  {/* 1-Tap Item Photo Uploader */}
+                  <label
+                    className="relative w-12 h-12 rounded-lg overflow-hidden bg-gray-100 border border-gray-200 shrink-0 cursor-pointer group"
+                    title="Tap to change photo"
+                  >
+                    {item.image_url ? (
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-gray-400">
+                        <Camera className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+                      <Camera className="w-4 h-4 text-white" />
+                    </div>
+                    {isUploading && (
+                      <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                        <Loader2 className="w-4 h-4 text-white animate-spin" />
+                      </div>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleItemImageUpload(item, e)}
+                      disabled={isUploading}
+                      className="hidden"
+                    />
+                  </label>
+
                   {isEditing ? (
                     <div className="flex-1 flex items-center gap-1.5">
                       <input
@@ -492,7 +661,7 @@ export default function VendorPanel() {
                     </div>
                   ) : (
                     <>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="text-xs font-bold text-gray-900 truncate">{item.name}</p>
                         <p className="text-[11px] text-gray-500">
                           {item.category} • ₹{item.price}
